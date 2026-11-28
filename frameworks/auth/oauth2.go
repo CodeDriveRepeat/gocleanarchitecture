@@ -86,13 +86,49 @@ func (p *OAuth2Provider) GetUserInfo(ctx context.Context, token *oauth2.Token) (
 		return nil, fmt.Errorf("failed to get user info: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("user info request failed: %s", resp.Status)
+	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response body: %w", err)
 	}
 
-	return p.parseUserInfo(body)
+	userInfo, err := p.parseUserInfo(body)
+	if err != nil {
+		return nil, err
+	}
+	if p.Name == "github" && userInfo.Email == "" {
+		emailResp, err := client.Get("https://api.github.com/user/emails")
+		if err != nil {
+			return nil, fmt.Errorf("failed to get GitHub email: %w", err)
+		}
+		defer emailResp.Body.Close()
+		if emailResp.StatusCode < 200 || emailResp.StatusCode >= 300 {
+			return nil, fmt.Errorf("GitHub email request failed: %s", emailResp.Status)
+		}
+		var emails []struct {
+			Email string `json:"email"`
+			Primary bool `json:"primary"`
+			Verified bool `json:"verified"`
+		}
+		if err := json.NewDecoder(emailResp.Body).Decode(&emails); err != nil {
+			return nil, fmt.Errorf("failed to decode GitHub emails: %w", err)
+		}
+		for _, email := range emails {
+			if email.Primary && email.Verified { userInfo.Email = email.Email; break }
+		}
+		if userInfo.Email == "" {
+			for _, email := range emails {
+				if email.Verified { userInfo.Email = email.Email; break }
+			}
+		}
+		if userInfo.Email == "" {
+			return nil, fmt.Errorf("GitHub account has no verified email address")
+		}
+	}
+	return userInfo, nil
 }
 
 func (p *OAuth2Provider) parseUserInfo(data []byte) (*UserInfo, error) {
@@ -136,12 +172,6 @@ func (p *OAuth2Provider) parseUserInfo(data []byte) (*UserInfo, error) {
 		}
 		userInfo.AvatarURL = githubUser.AvatarURL
 
-		// GitHub might not return email in the user endpoint, need to fetch separately
-		if userInfo.Email == "" {
-			// For simplicity, we'll leave this as-is
-			// In production, you'd fetch from https://api.github.com/user/emails
-			userInfo.Email = githubUser.Login + "@github.local" // Placeholder
-		}
 	}
 
 	return userInfo, nil
