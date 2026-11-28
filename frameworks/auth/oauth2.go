@@ -109,6 +109,7 @@ func (p *OAuth2Provider) GetUserInfo(ctx context.Context, token *oauth2.Token) (
 			return nil, fmt.Errorf("GitHub email request failed: %s", emailResp.Status)
 		}
 		var emails []struct {
+			Email string `json:"email"`
 			Primary bool `json:"primary"`
 			Verified bool `json:"verified"`
 		}
