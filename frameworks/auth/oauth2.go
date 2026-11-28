@@ -99,7 +99,7 @@ func (p *OAuth2Provider) GetUserInfo(ctx context.Context, token *oauth2.Token) (
 	if err != nil {
 		return nil, err
 	}
-	if p.Name == "github" && userInfo.Email == "" {
+	if p.Name == "github" {
 		emailResp, err := client.Get("https://api.github.com/user/emails")
 		if err != nil {
 			return nil, fmt.Errorf("failed to get GitHub email: %w", err)
@@ -109,7 +109,6 @@ func (p *OAuth2Provider) GetUserInfo(ctx context.Context, token *oauth2.Token) (
 			return nil, fmt.Errorf("GitHub email request failed: %s", emailResp.Status)
 		}
 		var emails []struct {
-			Email string `json:"email"`
 			Primary bool `json:"primary"`
 			Verified bool `json:"verified"`
 		}
@@ -117,11 +116,17 @@ func (p *OAuth2Provider) GetUserInfo(ctx context.Context, token *oauth2.Token) (
 			return nil, fmt.Errorf("failed to decode GitHub emails: %w", err)
 		}
 		for _, email := range emails {
-			if email.Primary && email.Verified { userInfo.Email = email.Email; break }
+			if email.Primary && email.Verified {
+				userInfo.Email = email.Email
+				break
+			}
 		}
 		if userInfo.Email == "" {
 			for _, email := range emails {
-				if email.Verified { userInfo.Email = email.Email; break }
+				if email.Verified {
+					userInfo.Email = email.Email
+					break
+				}
 			}
 		}
 		if userInfo.Email == "" {
@@ -164,7 +169,6 @@ func (p *OAuth2Provider) parseUserInfo(data []byte) (*UserInfo, error) {
 			return nil, err
 		}
 		userInfo.ProviderID = fmt.Sprintf("%d", githubUser.ID)
-		userInfo.Email = githubUser.Email
 		if githubUser.Name != "" {
 			userInfo.Name = githubUser.Name
 		} else {
